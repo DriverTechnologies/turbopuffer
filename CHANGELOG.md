@@ -5,6 +5,7 @@
 ### Enhancements
 
 - `Turbopuffer.query/2` now forwards Finch request options (`:receive_timeout`, `:pool_timeout`, `:request_timeout`) so callers can bound per-query latency
+- Add `Turbopuffer.Vector.query_with_performance/2`, which returns the API's `performance` object next to the results
 
 ## 0.2.0 (2026-02-19)
 

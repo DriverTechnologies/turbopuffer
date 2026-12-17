@@ -183,6 +183,21 @@ defmodule Turbopuffer.Vector do
   @spec query(Namespace.t(), Turbopuffer.vector_query_opts()) ::
           {:ok, Turbopuffer.query_response()} | {:error, term()}
   def query(%Namespace{} = namespace, opts) do
+    with {:ok, %{results: results}} <- query_with_performance(namespace, opts) do
+      {:ok, results}
+    end
+  end
+
+  @doc """
+  Same as `query/2`, but also returns Turbopuffer's `performance` object for the query.
+
+  `performance` holds the API's own string keys, such as `"server_total_ms"`,
+  `"query_execution_ms"`, `"cache_hit_ratio"` and `"cache_temperature"`. It's an
+  empty map when the API leaves it out.
+  """
+  @spec query_with_performance(Namespace.t(), Turbopuffer.vector_query_opts()) ::
+          {:ok, %{results: Turbopuffer.query_response(), performance: map()}} | {:error, term()}
+  def query_with_performance(%Namespace{} = namespace, opts) do
     vector = Keyword.fetch!(opts, :vector)
     path = "/v2/namespaces/#{namespace.name}/query"
 
@@ -289,23 +304,20 @@ defmodule Turbopuffer.Vector do
   defp add_query_option(_, acc), do: acc
 
   # Handle different response formats with pattern matching
-  defp handle_query_response({:ok, %{"rows" => rows}}) when is_list(rows) do
-    {:ok, Result.from_maps(rows)}
-  end
-
-  defp handle_query_response({:ok, %{"vectors" => vectors}}) when is_list(vectors) do
-    {:ok, Result.from_maps(vectors)}
-  end
-
-  defp handle_query_response({:ok, %{"data" => data}}) when is_list(data) do
-    {:ok, Result.from_maps(data)}
-  end
-
-  defp handle_query_response({:ok, _}) do
-    {:ok, []}
+  defp handle_query_response({:ok, response}) do
+    {:ok,
+     %{
+       results: response |> response_rows() |> Result.from_maps(),
+       performance: Map.get(response, "performance", %{})
+     }}
   end
 
   defp handle_query_response(error), do: error
+
+  defp response_rows(%{"rows" => rows}) when is_list(rows), do: rows
+  defp response_rows(%{"vectors" => vectors}) when is_list(vectors), do: vectors
+  defp response_rows(%{"data" => data}) when is_list(data), do: data
+  defp response_rows(_response), do: []
 
   # Format vectors for write operations - attributes are flattened
   defp format_write_vectors(vectors) do

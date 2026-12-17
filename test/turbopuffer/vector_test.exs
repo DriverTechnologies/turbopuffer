@@ -1,7 +1,7 @@
 defmodule Turbopuffer.VectorTest do
   use ExUnit.Case
 
-  alias Turbopuffer.{Client, Namespace, Vector}
+  alias Turbopuffer.{Client, Namespace, Result, Vector}
 
   setup do
     client = Client.new(api_key: "test-key")
@@ -190,6 +190,46 @@ defmodule Turbopuffer.VectorTest do
       )
 
       refute Map.has_key?(body, "receive_timeout")
+    end
+  end
+
+  describe "query_with_performance/2" do
+    setup do
+      bypass = Bypass.open()
+      client = Client.new(api_key: "test-key", base_url: "http://localhost:#{bypass.port}")
+      {:ok, namespace: Namespace.new(client, "test-ns"), bypass: bypass}
+    end
+
+    defp respond(bypass, status, response) do
+      Bypass.expect(bypass, "POST", "/v2/namespaces/test-ns/query", fn conn ->
+        Plug.Conn.resp(conn, status, JSON.encode!(response))
+      end)
+    end
+
+    test "returns the performance object next to the results", context do
+      performance = %{"server_total_ms" => 12, "cache_temperature" => "cold"}
+      respond(context.bypass, 200, %{"rows" => [%{"id" => 1}], "performance" => performance})
+
+      assert {:ok, %{results: [%Result{id: 1}], performance: ^performance}} =
+               Vector.query_with_performance(context.namespace, vector: [0.1])
+
+      assert {:ok, [%Result{id: 1}]} = Vector.query(context.namespace, vector: [0.1])
+    end
+
+    test "returns an empty map when the API leaves performance out", context do
+      respond(context.bypass, 200, %{"rows" => []})
+
+      assert {:ok, %{results: [], performance: performance}} =
+               Vector.query_with_performance(context.namespace, vector: [0.1])
+
+      assert performance == %{}
+    end
+
+    test "returns API errors unchanged", context do
+      respond(context.bypass, 429, %{"error" => "slow down"})
+
+      assert {:error, {:http_error, 429, _}} =
+               Vector.query_with_performance(context.namespace, vector: [0.1])
     end
   end
 
